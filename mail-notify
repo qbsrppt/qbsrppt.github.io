@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Shopify Draft Orders Monitor</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+    }
+    h2 {
+      color: #333;
+    }
+    #status {
+      font-weight: bold;
+      margin-bottom: 10px;
+    }
+    #log div {
+      padding: 6px 0;
+      border-bottom: 1px solid #eee;
+    }
+    button {
+      margin-top: 10px;
+      margin-right: 10px;
+      padding: 8px 14px;
+      cursor: pointer;
+    }
+
+
+
+    table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 15px;
+  font-size: 14px;
+}
+
+th, td {
+  border: 1px solid #ddd;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+th {
+  background: #f5f5f5;
+  font-weight: bold;
+}
+
+tr:nth-child(even) {
+  background: #fafafa;
+}
+
+td.mono {
+  font-family: Consolas, Monaco, monospace;
+}
+
+  </style>
+</head>
+
+<body>
+
+<h2>Shopify Draft Orders Monitor</h2>
+
+<p id="status">正在检查...</p>
+
+<div>
+  <button id="checkAllBtn">📋 查询数据库全部数据</button>
+  <button id="clearDbBtn" class="danger">🔥 清空数据库所有数据</button>
+</div>
+
+<div id="log"></div>
+
+<button id="clearBtn">🗑 清空本地记录</button>
+
+<script>
+(async function () {
+
+  const BASE_URL = 'https://gentle-scene-2612.diymodelkits.workers.dev';
+
+  const statusEl = document.getElementById('status');
+  const logEl = document.getElementById('log');
+
+  const clearBtn = document.getElementById('clearBtn');
+  const checkAllBtn = document.getElementById('checkAllBtn');
+  const clearDbBtn = document.getElementById('clearDbBtn');
+
+  const latestOrderKey = '__latest_orderNumber__';
+
+
+
+
+
+
+  // =================================================
+  // 只读取数据库最新一条订单
+  // =================================================
+  async function checkLatestOrder() {
+    try {
+      const res = await fetch(`${BASE_URL}/latestAllInfo`);
+      if (!res.ok) throw new Error('接口请求失败');
+
+      const order = await res.json();
+
+      if (!order.orderNumber) {
+        statusEl.textContent = '暂无草稿订单';
+        logEl.innerHTML = '';
+        return;
+      }
+
+      const last = localStorage.getItem(latestOrderKey);
+
+      if (last === order.orderNumber) {
+        statusEl.textContent = '没有新的数据';
+        logEl.innerHTML = '';
+        return;
+      }
+
+      localStorage.setItem(latestOrderKey, order.orderNumber);
+
+      statusEl.textContent = '需要进行通知（1 条）';
+      logEl.innerHTML = `
+        <div>
+          <strong>${order.orderNumber}</strong><br>
+          状态：${order.status}<br>
+          时间：${order.date}
+        </div>
+      `;
+
+    } catch (e) {
+      statusEl.textContent = '检查订单失败：' + e.message;
+      console.error(e);
+    }
+  }
+
+  // =================================================
+  // 查询数据库所有订单
+  // =================================================
+// =================================================
+// 查询数据库所有订单（Excel 表格形式）
+// =================================================
+checkAllBtn.onclick = async () => {
+  try {
+    statusEl.textContent = '正在读取数据库...';
+
+    const res = await fetch(`${BASE_URL}/list`);
+    if (!res.ok) throw new Error('接口请求失败');
+
+    const list = await res.json();
+
+    if (!list.length) {
+      statusEl.textContent = '数据库暂无数据';
+      logEl.innerHTML = '';
+      return;
+    }
+
+    statusEl.textContent = `数据库共有 ${list.length} 条草稿订单`;
+
+    logEl.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Order Number</th>
+            <th>Status</th>
+            <th>Date</th>
+            <th>Created At</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${list.map((o, i) => `
+            <tr>
+              <td>${i + 1}</td>
+              <td class="mono">${o.orderNumber || ''}</td>
+              <td>${o.status || ''}</td>
+              <td>${o.date || ''}</td>
+              <td class="mono">
+                ${o.createdAt ? new Date(o.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : ''}
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+
+  } catch (e) {
+    statusEl.textContent = '读取失败：' + e.message;
+  }
+};
+
+
+  // =================================================
+  // 清空数据库
+  // =================================================
+  clearDbBtn.onclick = async () => {
+    if (!confirm('⚠️ 确定清空数据库中【所有】草稿订单吗？此操作不可恢复！')) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`${BASE_URL}/clear`, {
+        method: 'POST'
+      });
+
+      if (!res.ok) throw new Error('清空失败');
+
+      localStorage.removeItem(latestOrderKey);
+
+      statusEl.textContent = '数据库已清空';
+      logEl.innerHTML = '';
+
+      alert('数据库已成功清空');
+
+    } catch (e) {
+      alert('清空失败：' + e.message);
+    }
+  };
+
+  // =================================================
+  // 清空本地缓存（不影响数据库）
+  // =================================================
+  clearBtn.onclick = () => {
+    if (!confirm('确定只清空【本地】记录吗？')) return;
+
+    localStorage.removeItem(latestOrderKey);
+    statusEl.textContent = '本地记录已清空';
+    logEl.innerHTML = '';
+  };
+
+  // =================================================
+  // 首次执行
+  // =================================================
+  await checkLatestOrder();
+
+})();
+</script>
+
+</body>
+</html>
+
+
